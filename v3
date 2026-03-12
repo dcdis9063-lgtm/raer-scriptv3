@@ -1,0 +1,414 @@
+--[[
+    RAER ULTIMATE CHEAT | V5 DEFINITIVE FIX + SKELETON ESP (DRAWING LIBRARY - GUI ACTIVATION FIX)
+    Design: SKECH V2 (Dark/Red) - Premium
+    Compatibilidade: Xeno Executor (R6 & R15)
+    
+    CORREÇÃO FINAL: Reintegração do Skeleton ESP na GUI usando Drawing.new("Line") com foco na ativação/desativação correta via checkbox.
+]]
+
+-- ================================================
+-- VARIÁVEIS GLOBAIS (PARA GARANTIR FUNCIONAMENTO)
+-- ================================================
+getgenv().RAER_Settings = {
+    -- AIM
+    Aim_Enabled = false,
+    Aim_Key = Enum.UserInputType.MouseButton2,
+    Aim_Part = "Head", -- "Head", "Torso", "Feet"
+    Aim_FOV = 72,
+    Aim_Smooth_V = 12,
+    Aim_Smooth_H = 12,
+    Aim_MaxDist = 240,
+    Aim_VisibleOnly = true,
+    Aim_IgnoreNPCs = true,
+    Show_FOV = true,
+    
+    -- VISUALS
+    ESP_Enabled = false,
+    ESP_Box = false,
+    ESP_Names = false,
+    ESP_Skeleton = false, -- Nova opção para Skeleton ESP
+    
+    -- EXPLOITS
+    Speed_Enabled = false,
+    Walk_Speed = 100,
+    Fly_Enabled = false,
+    Fly_Speed = 80,
+    Fling_Enabled = false,
+    
+    -- TELEPORT
+    TP_Enabled = false,
+    
+    -- GERAL
+    MenuKey = Enum.KeyCode.P
+}
+
+local Settings = getgenv().RAER_Settings
+
+-- ================================================
+-- VARIÁVEIS DE SISTEMA
+-- ================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+-- ================================================
+-- INTERFACE GRÁFICA (PREMIUM GUI V5 - FIXED)
+-- ================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "RAER_V5_Definitive"
+ScreenGui.Parent = CoreGui or LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+MainFrame.Size = UDim2.new(0, 650, 0, 450)
+MainFrame.Position = UDim2.new(0.5, -325, 0.5, -225)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+
+-- Borda Vermelha Lateral
+local AccentLine = Instance.new("Frame")
+AccentLine.Parent = MainFrame
+AccentLine.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+AccentLine.Size = UDim2.new(0, 2, 1, 0)
+AccentLine.Position = UDim2.new(0, 140, 0, 0)
+AccentLine.BorderSizePixel = 0
+
+-- Sidebar
+local Sidebar = Instance.new("Frame")
+Sidebar.Name = "Sidebar"
+Sidebar.Parent = MainFrame
+Sidebar.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+Sidebar.Size = UDim2.new(0, 140, 1, 0)
+Sidebar.BorderSizePixel = 0
+
+local Logo = Instance.new("TextLabel")
+Logo.Parent = Sidebar
+Logo.Size = UDim2.new(1, 0, 0, 60)
+Logo.BackgroundTransparency = 1
+Logo.Text = "RAER"
+Logo.TextColor3 = Color3.fromRGB(255, 0, 0)
+Logo.Font = Enum.Font.GothamBold
+Logo.TextSize = 28
+
+-- Container de Abas
+local TabContainer = Instance.new("Frame")
+TabContainer.Name = "TabContainer"
+TabContainer.Parent = MainFrame
+TabContainer.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+TabContainer.Position = UDim2.new(0, 150, 0, 10)
+TabContainer.Size = UDim2.new(1, -160, 1, -20)
+TabContainer.BackgroundTransparency = 1
+
+local Pages = {}
+local function CreatePage(name)
+    local Page = Instance.new("ScrollingFrame")
+    Page.Name = name .. "Page"
+    Page.Parent = TabContainer
+    Page.Size = UDim2.new(1, 0, 1, 0)
+    Page.BackgroundTransparency = 1
+    Page.Visible = false
+    Page.ScrollBarThickness = 2
+    Page.CanvasSize = UDim2.new(0, 0, 0, 600)
+    local UIList = Instance.new("UIListLayout")
+    UIList.Parent = Page
+    UIList.Padding = UDim.new(0, 15)
+    UIList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    Pages[name] = Page
+    return Page
+end
+
+local AimPage = CreatePage("Aim")
+local VisualsPage = CreatePage("Visuals")
+local MiscPage = CreatePage("Miscellaneous")
+AimPage.Visible = true
+
+-- Categorias na Sidebar
+local function AddCategory(name, yPos)
+    local label = Instance.new("TextLabel")
+    label.Parent = Sidebar
+    label.Size = UDim2.new(1, -20, 0, 20)
+    label.Position = UDim2.new(0, 10, 0, yPos)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(100, 100, 100)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+end
+
+AddCategory("Aim", 70)
+AddCategory("Visuals", 180)
+AddCategory("Miscellaneous", 290)
+
+local function AddTabButton(name, page, yPos)
+    local btn = Instance.new("TextButton")
+    btn.Parent = Sidebar
+    btn.Size = UDim2.new(1, -10, 0, 30)
+    btn.Position = UDim2.new(0, 5, 0, yPos)
+    btn.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+    btn.BackgroundTransparency = 1
+    btn.BorderSizePixel = 0
+    btn.Text = "  " .. name
+    btn.TextColor3 = Color3.fromRGB(200, 200, 200)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.MouseButton1Click:Connect(function()
+        for _, p in pairs(Pages) do p.Visible = false end
+        page.Visible = true
+        for _, b in pairs(Sidebar:GetChildren()) do
+            if b:IsA("TextButton") then b.TextColor3 = Color3.fromRGB(200, 200, 200) end
+        end
+        btn.TextColor3 = Color3.fromRGB(255, 0, 0)
+    end)
+end
+
+AddTabButton("Aimbot", AimPage, 95)
+AddTabButton("Silent Aim", AimPage, 125)
+AddTabButton("Trigger Bot", AimPage, 155)
+AddTabButton("Players", VisualsPage, 205)
+AddTabButton("Vehicles", VisualsPage, 235)
+AddTabButton("World", VisualsPage, 265)
+AddTabButton("Exploits", MiscPage, 315)
+AddTabButton("Teleport", MiscPage, 345)
+AddTabButton("Configurações", MiscPage, 375)
+
+local function CreateSection(parent, title, sizeY)
+    local section = Instance.new("Frame")
+    section.Size = UDim2.new(0.95, 0, 0, sizeY)
+    section.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    section.BorderSizePixel = 1
+    section.BorderColor3 = Color3.fromRGB(40, 40, 40)
+    section.Parent = parent
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -10, 0, 25)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.TextColor3 = Color3.fromRGB(150, 150, 150)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = section
+    return section
+end
+
+-- Aba Aimbot - Seção Sobrescrever Configuração
+local AimConfig = CreateSection(AimPage, "Sobrescrever configuração", 100)
+local PartLabel = Instance.new("TextLabel")
+PartLabel.Size = UDim2.new(1, -20, 0, 20)
+PartLabel.Position = UDim2.new(0, 10, 0, 30)
+PartLabel.BackgroundTransparency = 1
+PartLabel.Text = "Ponto de Acerto"
+PartLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+PartLabel.Font = Enum.Font.Gotham
+PartLabel.TextSize = 12
+PartLabel.TextXAlignment = Enum.TextXAlignment.Left
+PartLabel.Parent = AimConfig
+
+local PartBtn = Instance.new("TextButton")
+PartBtn.Size = UDim2.new(0.9, 0, 0, 25)
+PartBtn.Position = UDim2.new(0.05, 0, 0, 55)
+PartBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+PartBtn.Text = "Cabeça"
+PartBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+PartBtn.BorderSizePixel = 0
+PartBtn.Parent = AimConfig
+PartBtn.MouseButton1Click:Connect(function()
+    local parts = {["Cabeça"] = "Head", ["Peito"] = "Torso", ["Pé"] = "Feet"}
+    local names = {"Cabeça", "Peito", "Pé"}
+    local currentName = "Cabeça"
+    for k, v in pairs(parts) do if v == Settings.Aim_Part then currentName = k end end
+    local idx = table.find(names, currentName) or 1
+    idx = idx + 1
+    if idx > #names then idx = 1 end
+    Settings.Aim_Part = parts[names[idx]]
+    PartBtn.Text = names[idx]
+end)
+
+-- Aba Aimbot - Seção Geral
+local AimGeneral = CreateSection(AimPage, "Geral", 80)
+local function AddCheckbox(parent, text, settingKey, yPos)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 25)
+    btn.Position = UDim2.new(0, 10, 0, yPos)
+    btn.BackgroundTransparency = 1
+    btn.Text = (Settings[settingKey] and "✓ " or "  ") .. text
+    btn.TextColor3 = Settings[settingKey] and Color3.fromRGB(255, 0, 0) or Color3.fromRGB(200, 200, 200)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 13
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.Parent = parent
+    btn.MouseButton1Click:Connect(function()
+        Settings[settingKey] = not Settings[settingKey]
+        btn.Text = (Settings[settingKey] and "✓ " or "  ") .. text
+        btn.TextColor3 = Settings[settingKey] and Color3.fromRGB(255, 0, 0) or Color3.fromRGB(200, 200, 200)
+    end)
+end
+AddCheckbox(AimGeneral, "Ativar Assistencia de Mira", "Aim_Enabled", 30)
+AddCheckbox(AimGeneral, "Mostrar Campo de Visao", "Show_FOV", 55)
+
+-- Aba Aimbot - Seção Precisão
+local AimPrecision = CreateSection(AimPage, "Precisao", 180)
+local function AddSlider(parent, text, settingKey, min, max, yPos, suffix)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -20, 0, 20)
+    label.Position = UDim2.new(0, 10, 0, yPos)
+    label.BackgroundTransparency = 1
+    label.Text = text .. "  " .. Settings[settingKey] .. (suffix or "")
+    label.TextColor3 = Color3.fromRGB(200, 200, 200)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = parent
+    local sliderBg = Instance.new("Frame")
+    sliderBg.Size = UDim2.new(0.9, 0, 0, 4)
+    sliderBg.Position = UDim2.new(0.05, 0, 0, yPos + 22)
+    sliderBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    sliderBg.BorderSizePixel = 0
+    sliderBg.Parent = parent
+    local sliderFill = Instance.new("Frame")
+    sliderFill.Size = UDim2.new((Settings[settingKey] - min) / (max - min), 0, 1, 0)
+    sliderFill.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    sliderFill.BorderSizePixel = 0
+    sliderFill.Parent = sliderBg
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 1, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.Parent = sliderBg
+    btn.MouseButton1Down:Connect(function()
+        local moveConn
+        moveConn = RunService.RenderStepped:Connect(function()
+            local mousePos = UserInputService:GetMouseLocation().X
+            local relativePos = mousePos - sliderBg.AbsolutePosition.X
+            local percentage = math.clamp(relativePos / sliderBg.AbsoluteSize.X, 0, 1)
+            local value = math.floor(min + (max - min) * percentage)
+            Settings[settingKey] = value
+            sliderFill.Size = UDim2.new(percentage, 0, 1, 0)
+            label.Text = text .. "  " .. value .. (suffix or "")
+        end)
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then if moveConn then moveConn:Disconnect() end end
+        end)
+    end)
+end
+AddSlider(AimPrecision, "Campo de Visao", "Aim_FOV", 10, 800, 30)
+AddSlider(AimPrecision, "Suavidade Vertical", "Aim_Smooth_V", 0, 50, 70)
+AddSlider(AimPrecision, "Suavidade Horizontal", "Aim_Smooth_H", 0, 50, 110)
+AddSlider(AimPrecision, "Distancia Maxima", "Aim_MaxDist", 50, 2000, 150, "m")
+
+-- Aba Aimbot - Seção Diversos
+local AimMisc = CreateSection(AimPage, "Diversos", 80)
+AddCheckbox(AimMisc, "Apenas Visiveis", "Aim_VisibleOnly", 30)
+AddCheckbox(AimMisc, "Ignorar NPCs", "Aim_IgnoreNPCs", 55)
+
+-- Aba Visuals
+local VisualsMain = CreateSection(VisualsPage, "Configurações de ESP", 150)
+AddCheckbox(VisualsMain, "Ativar ESP", "ESP_Enabled", 30)
+AddCheckbox(VisualsMain, "Caixas (Box)", "ESP_Box", 55)
+AddCheckbox(VisualsMain, "Nomes", "ESP_Names", 80)
+AddCheckbox(VisualsMain, "Esqueleto", "ESP_Skeleton", 105) -- Checkbox para Skeleton ESP
+
+-- Aba Miscellaneous (Exploits)
+local MiscExploits = CreateSection(MiscPage, "Exploits", 150)
+AddCheckbox(MiscExploits, "Ativar Speed Hack", "Speed_Enabled", 30)
+AddSlider(MiscExploits, "Velocidade", "Walk_Speed", 16, 300, 55)
+AddCheckbox(MiscExploits, "Ativar Fly", "Fly_Enabled", 100)
+AddCheckbox(MiscExploits, "Car Fling (Joga Longe)", "Fling_Enabled", 125)
+
+-- ================================================
+-- LÓGICA DO AIMBOT (UNIVERSAL R6/R15)
+-- ================================================
+local function GetTargetPart(character, partName)
+    if not character then return nil end
+    if partName == "Head" then return character:FindFirstChild("Head")
+    elseif partName == "Torso" then return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+    elseif partName == "Feet" then return character:FindFirstChild("LeftFoot") or character:FindFirstChild("RightFoot") or character:FindFirstChild("Left Leg") or character:FindFirstChild("Right Leg") end
+    return nil
+end
+
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 1
+FOVCircle.Color = Color3.fromRGB(255, 0, 0)
+FOVCircle.Filled = false
+FOVCircle.Transparency = 0.5
+
+RunService.RenderStepped:Connect(function()
+    if Settings.Show_FOV then
+        FOVCircle.Visible = true
+        FOVCircle.Radius = Settings.Aim_FOV
+        FOVCircle.Position = Vector2.new(Mouse.X, Mouse.Y + 36)
+    else FOVCircle.Visible = false end
+
+    if Settings.Aim_Enabled and UserInputService:IsMouseButtonPressed(Settings.Aim_Key) then
+        local target = nil
+        local shortestDistance = Settings.Aim_FOV
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                if Settings.Aim_IgnoreNPCs and not player:IsA("Player") then continue end
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 then continue end
+                local targetPart = GetTargetPart(player.Character, Settings.Aim_Part)
+                if targetPart then
+                    local pos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                    if onScreen then
+                        local distToPlayer = (Camera.CFrame.Position - targetPart.Position).Magnitude
+                        if distToPlayer > Settings.Aim_MaxDist then continue end
+                        local distance = (Vector2.new(pos.X, pos.Y) - Vector2.new(Mouse.X, Mouse.Y + 36)).Magnitude
+                        if distance < shortestDistance then
+                            shortestDistance = distance
+                            target = targetPart
+                        end
+                    end
+                end
+            end
+        end
+        if target then
+            local smoothV = 1 / (Settings.Aim_Smooth_V + 1)
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, target.Position), smoothV)
+        end
+    end
+end)
+
+-- ================================================
+-- LÓGICA DE MOVIMENTAÇÃO E MISC
+-- ================================================
+RunService.Heartbeat:Connect(function()
+    if Settings.Speed_Enabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+        LocalPlayer.Character.Humanoid.WalkSpeed = Settings.Walk_Speed
+    end
+    if Settings.Fling_Enabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local root = LocalPlayer.Character.HumanoidRootPart
+        root.Velocity = root.Velocity * 10000 + Vector3.new(0, 10000, 0)
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if input.KeyCode == Settings.MenuKey then MainFrame.Visible = not MainFrame.Visible end
+end)
+
+-- ================================================
+-- LÓGICA DO ESP (HIGHLIGHT NATIVO)
+-- ================================================
+local function CreateESP(p)
+    if p == LocalPlayer then return end
+    local highlight = Instance.new("Highlight")
+    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.5
+    highlight.OutlineTransparency = 0
+    highlight.Parent = p.Character -- Parent initially to character, visibility handled by RenderStepped
+    highlight.Enabled = false -- Start disabled
+
+    local function updateHighlight()
+        if Settings.ESP_Enabled and p.Character and p.Charact
+(Content truncated due to size limit. Use line ranges to read remaining content)
