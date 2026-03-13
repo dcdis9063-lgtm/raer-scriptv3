@@ -1,5 +1,5 @@
 -- RAER Universal - Aimbot, ESP e Misc (Modo Silencioso)
--- Versão com Skeleton robusto e suporte mobile completo
+-- Versão com Skeleton robusto, suporte mobile e Visible Check
 
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
@@ -32,6 +32,7 @@ getgenv().RAER = getgenv().RAER or {
         MaxDist = 500,
         ShowFOV = false,
         TeamCheck = true,
+        VisibleCheck = true,  -- NOVA OPÇÃO: não mirar através de paredes
     },
     ESP = {
         Enabled = false,
@@ -66,14 +67,14 @@ local Mouse = LocalPlayer:GetMouse()
 
 -- ========== DETECÇÃO DE MOBILE ==========
 local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-local hasDrawing = pcall(function() return Drawing.new end) -- Verifica se Drawing existe
+local hasDrawing = pcall(function() return Drawing.new end)
 
 -- ========== VARIÁVEIS DE CONTROLE ==========
 local connections = {}
 local FOVCircle
 local ESPInstances = {}
 local FreeLookData = { pos = nil, rot = nil }
-local SkeletonLines = {} -- Linhas do esqueleto (Drawing)
+local SkeletonLines = {}
 
 -- ========== FUNÇÕES AUXILIARES ==========
 local function isKeyPressed(keyName)
@@ -117,6 +118,18 @@ local function isSameTeam(player)
         return player.Team == LocalPlayer.Team
     end
     return false
+end
+
+-- NOVA FUNÇÃO: verifica se o alvo está visível (raycast da câmera até o alvo)
+local function isVisible(targetPart)
+    if not targetPart then return false end
+    local origin = Camera.CFrame.Position
+    local direction = (targetPart.Position - origin).Unit
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterDescendantsInstances = {LocalPlayer.Character, targetPart.Parent}
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    local result = workspace:Raycast(origin, direction * (targetPart.Position - origin).Magnitude, raycastParams)
+    return result == nil  -- Se não acertou nada, está visível
 end
 
 -- ========== ESP (HIGHLIGHT + BILLBOARD) ==========
@@ -214,9 +227,7 @@ local function createESP(player)
         end
     end
 
-    -- Conectar eventos
-    local conn
-    conn = RunService.RenderStepped:Connect(updateESP)
+    local conn = RunService.RenderStepped:Connect(updateESP)
     table.insert(connections, conn)
 
     player.CharacterAdded:Connect(function()
@@ -231,10 +242,7 @@ local function createESP(player)
     end)
 end
 
--- Inicializar ESP para jogadores existentes
-for _, p in ipairs(Players:GetPlayers()) do
-    createESP(p)
-end
+for _, p in ipairs(Players:GetPlayers()) do createESP(p) end
 Players.PlayerAdded:Connect(createESP)
 Players.PlayerRemoving:Connect(function(p)
     if ESPInstances[p] then
@@ -244,8 +252,7 @@ Players.PlayerRemoving:Connect(function(p)
     end
 end)
 
--- ========== SKELETON ESP (DESENHO 2D) ==========
--- Função para obter parte do corpo com fallback
+-- ========== SKELETON ESP ==========
 local function getBodyPart(character, partName)
     local parts = {
         Head = character:FindFirstChild("Head"),
@@ -268,7 +275,6 @@ local function getBodyPart(character, partName)
     return parts[partName]
 end
 
--- Conexões do esqueleto (usando nomes simplificados)
 local skeletonConnections = {
     { "Head", "Neck" },
     { "Neck", "Torso" },
@@ -287,10 +293,9 @@ local skeletonConnections = {
     { "RightLowerLeg", "RightFoot" },
 }
 
--- Desenha o esqueleto usando Drawing (se disponível)
 local function drawSkeleton(player)
     if not Settings.ESP.Skeleton or not Settings.ESP.Enabled then return end
-    if not hasDrawing then return end -- Sem suporte a Drawing, não desenha
+    if not hasDrawing then return end
     if not isAlive(player) then return end
 
     local char = getCharacter(player)
@@ -316,24 +321,17 @@ local function drawSkeleton(player)
     end
 end
 
--- Loop de renderização para o skeleton (limpa e redesenha a cada frame)
 RunService.RenderStepped:Connect(function()
-    -- Remove linhas do frame anterior
-    for _, line in ipairs(SkeletonLines) do
-        line:Remove()
-    end
+    for _, line in ipairs(SkeletonLines) do line:Remove() end
     SkeletonLines = {}
-
     if Settings.ESP.Enabled and Settings.ESP.Skeleton and hasDrawing then
         for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= LocalPlayer then
-                drawSkeleton(player)
-            end
+            if player ~= LocalPlayer then drawSkeleton(player) end
         end
     end
 end)
 
--- ========== FOV CIRCLE (centralizado na tela) ==========
+-- ========== FOV CIRCLE ==========
 if hasDrawing and not FOVCircle then
     FOVCircle = Drawing.new("Circle")
     FOVCircle.Thickness = 1
@@ -343,7 +341,7 @@ if hasDrawing and not FOVCircle then
     FOVCircle.Transparency = 0.7
 end
 
--- ========== AIMBOT LOOP ==========
+-- ========== AIMBOT LOOP COM VISIBLE CHECK ==========
 RunService.RenderStepped:Connect(function()
     -- FOV Circle centralizado
     if hasDrawing and Settings.Aimbot.ShowFOV and FOVCircle and Settings.Aimbot.Enabled then
@@ -355,14 +353,7 @@ RunService.RenderStepped:Connect(function()
         FOVCircle.Visible = false
     end
 
-    -- Verifica se deve ativar o aimbot
-    local shouldAim = false
-    if isMobile then
-        shouldAim = Settings.Aimbot.Enabled -- No mobile, ativo pelo toggle
-    else
-        shouldAim = Settings.Aimbot.Enabled and isKeyPressed(Settings.Aimbot.Key)
-    end
-
+    local shouldAim = isMobile and Settings.Aimbot.Enabled or (Settings.Aimbot.Enabled and isKeyPressed(Settings.Aimbot.Key))
     if shouldAim then
         local closestTarget = nil
         local closestDist = Settings.Aimbot.FOV
@@ -373,6 +364,10 @@ RunService.RenderStepped:Connect(function()
                 local char = getCharacter(player)
                 local targetPart = char and (char:FindFirstChild(Settings.Aimbot.Part) or getHead(char))
                 if targetPart then
+                    -- Verificação de visibilidade (se ativada)
+                    if Settings.Aimbot.VisibleCheck and not isVisible(targetPart) then
+                        continue
+                    end
                     local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
                     if onScreen then
                         local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
@@ -398,8 +393,7 @@ local function toggleInfiniteJump(state)
     if connections.InfiniteJump then connections.InfiniteJump:Disconnect() end
     if state then
         connections.InfiniteJump = UserInputService.JumpRequest:Connect(function()
-            local char = getCharacter(LocalPlayer)
-            local hum = getHumanoid(char)
+            local hum = getHumanoid(getCharacter(LocalPlayer))
             if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
         end)
     end
@@ -409,13 +403,11 @@ local function toggleSpeed(state)
     if connections.Speed then connections.Speed:Disconnect() end
     if state then
         connections.Speed = RunService.Heartbeat:Connect(function()
-            local char = getCharacter(LocalPlayer)
-            local hum = getHumanoid(char)
+            local hum = getHumanoid(getCharacter(LocalPlayer))
             if hum then hum.WalkSpeed = Settings.Misc.SpeedAmount end
         end)
     else
-        local char = getCharacter(LocalPlayer)
-        local hum = getHumanoid(char)
+        local hum = getHumanoid(getCharacter(LocalPlayer))
         if hum then hum.WalkSpeed = 16 end
     end
 end
@@ -450,8 +442,7 @@ local function toggleFly(state)
             bg.CFrame = CFrame.new(hrp.Position, hrp.Position + Camera.CFrame.LookVector)
         end)
     else
-        local char = getCharacter(LocalPlayer)
-        local hrp = getRootPart(char)
+        local hrp = getRootPart(getCharacter(LocalPlayer))
         if hrp then
             local bg = hrp:FindFirstChildOfClass("BodyGyro")
             local bv = hrp:FindFirstChildOfClass("BodyVelocity")
@@ -487,11 +478,7 @@ local function toggleFreeLook(state)
     if state then
         local char = getCharacter(LocalPlayer)
         local hrp = getRootPart(char)
-        if hrp then
-            FreeLookData.pos = hrp.Position
-        else
-            FreeLookData.pos = Camera.CFrame.Position
-        end
+        FreeLookData.pos = hrp and hrp.Position or Camera.CFrame.Position
         FreeLookData.rot = Camera.CFrame - FreeLookData.pos
         Camera.CameraType = Enum.CameraType.Scriptable
 
@@ -504,11 +491,9 @@ local function toggleFreeLook(state)
                 FreeLookData.rot = FreeLookData.rot * CFrame.Angles(rotX, -rotY, 0)
                 Camera.CFrame = CFrame.new(FreeLookData.pos) * FreeLookData.rot
             elseif not isMobile then
-                local char = getCharacter(LocalPlayer)
-                local hrp = getRootPart(char)
+                local hrp = getRootPart(getCharacter(LocalPlayer))
                 if hrp then FreeLookData.pos = hrp.Position end
             end
-            -- No mobile, free look não tem suporte a movimento por toque (ignorado)
         end)
     else
         Camera.CameraType = Enum.CameraType.Custom
@@ -538,6 +523,7 @@ AimbotTab:CreateSlider({ Name = "FOV", Range = {10,500}, Increment = 5, Suffix =
 AimbotTab:CreateSlider({ Name = "Distância Máx", Range = {50,1000}, Increment = 10, Suffix = "studs", CurrentValue = Settings.Aimbot.MaxDist, Flag = "AimDist", Callback = function(v) Settings.Aimbot.MaxDist = v end })
 AimbotTab:CreateToggle({ Name = "Mostrar FOV", CurrentValue = Settings.Aimbot.ShowFOV, Flag = "ShowFOV", Callback = function(v) Settings.Aimbot.ShowFOV = v end })
 AimbotTab:CreateToggle({ Name = "Team Check (Ignorar Aliados)", CurrentValue = Settings.Aimbot.TeamCheck, Flag = "TeamCheck", Callback = function(v) Settings.Aimbot.TeamCheck = v end })
+AimbotTab:CreateToggle({ Name = "Visible Check (Não grudar atrás da parede)", CurrentValue = Settings.Aimbot.VisibleCheck, Flag = "VisibleCheck", Callback = function(v) Settings.Aimbot.VisibleCheck = v end })
 
 -- Aba ESP
 local ESPTab = Window:CreateTab("ESP", 6023426926)
