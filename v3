@@ -1,303 +1,550 @@
---[[
-    RAER ULTRA CHEAT V3 | UNIFICADO + AUTO-UPDATE + SPEED HACK
-    Desenvolvido para: Xeno Executor
-    Estruturado para: Visual Studio Code (Lua)
-    
-    Instruções:
-    - Pressione 'P' para abrir/fechar o painel RAER.
-    - Pressione 'F' para ativar/desativar o Fly.
-    - SEGURE O BOTÃO DIREITO DO MOUSE para o Aimbot grudar.
-]]
+-- RAER Universal - Aimbot, ESP e Misc (Modo Silencioso)
+-- Versão corrigida: Skeleton ESP funcional, ESP desaparece na morte
 
--- ================================================
--- CONFIGURAÇÕES (Editáveis no VS Code)
--- ================================================
-local Settings = {
-    -- AUTO-UPDATE (Coloque seu link aqui)
-    Update_URL = "https://raw.githubusercontent.com/SeuUsuario/SeuRepo/main/raer_v3_unified.lua",
-    Update_Enabled = false, -- Mude para true se for hospedar online
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
-    -- AIMBOT (MODO APELÃO)
-    Aim_Enabled = true,
-    Aim_FOV = 300,
-    Aim_Part = "Head",
-    Aim_TeamCheck = false,
-    Aim_FriendCheck = true,
-    Aim_VisibleCheck = false,
-    Aim_Key = Enum.UserInputType.MouseButton2,
-    
-    -- ESP
-    ESP_Enabled = true,
-    ESP_Box = true,
-    ESP_Names = true,
-    
-    -- FLY
-    Fly_Enabled = false,
-    Fly_Speed = 80,
+local Window = Rayfield:CreateWindow({
+    Name = "RAER Universal",
+    Icon = 0,
+    LoadingTitle = "RAER",
+    LoadingSubtitle = "",
+    Theme = "Default",
+    ToggleUIKeybind = "K",
+    DisableRayfieldPrompts = true,
+    DisableBuildWarnings = true,
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "RAER_Configs",
+        FileName = "Settings"
+    },
+    Discord = { Enabled = false },
+    KeySystem = false
+})
 
-    -- SPEED HACK (NOVO)
-    Speed_Enabled = false,
-    Walk_Speed = 100, -- Velocidade de caminhada (Padrão Roblox é 16)
-    
-    -- GERAL
-    MenuKey = Enum.KeyCode.P,
-    FlyKey = Enum.KeyCode.F
+-- ========== CONFIGURAÇÕES GLOBAIS ==========
+getgenv().RAER = getgenv().RAER or {
+    Aimbot = {
+        Enabled = false,
+        Key = "MouseButton2",
+        Part = "Head",
+        Smoothness = 5,
+        FOV = 90,
+        MaxDist = 500,
+        ShowFOV = false,
+        TeamCheck = true,
+    },
+    ESP = {
+        Enabled = false,
+        Box = false,
+        Name = false,
+        Distance = false,
+        Health = false,
+        Weapon = false,
+        TeamColor = false,
+        Skeleton = false,
+    },
+    Misc = {
+        InfiniteJump = false,
+        Speed = false,
+        SpeedAmount = 50,
+        Fly = false,
+        Noclip = false,
+        FreeLook = false,
+        FreeLookKey = "MouseButton2",
+    }
 }
 
--- ================================================
--- LÓGICA DE AUTO-UPDATE EMBUTIDA
--- ================================================
-if Settings.Update_Enabled then
-    local success, content = pcall(function()
-        return game:HttpGet(Settings.Update_URL)
-    end)
-    if success and content then
-        -- Se o conteúdo baixado for diferente do atual, ele executa o novo
-        -- (Para simplificar, aqui ele apenas carrega o remoto se ativado)
-        print("[RAER] Versão mais recente carregada via Auto-Update!")
-        -- loadstring(content)() -- Descomente para ativar o auto-load real
-    end
-end
+local Settings = getgenv().RAER
 
--- ================================================
--- VARIÁVEIS DE SISTEMA
--- ================================================
+-- ========== SERVIÇOS ==========
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 
--- FOV Circle
-local FOV_Circle = Drawing.new("Circle")
-FOV_Circle.Thickness = 2
-FOV_Circle.Color = Color3.fromRGB(255, 0, 0)
-FOV_Circle.Filled = false
-FOV_Circle.Transparency = 1
-FOV_Circle.Visible = false
+-- ========== VARIÁVEIS DE CONTROLE ==========
+local connections = {}
+local FOVCircle
+local ESPInstances = {}
+local FreeLookData = { pos = nil, rot = nil }
+local SkeletonLines = {} -- Linhas do esqueleto (Drawing)
 
--- ================================================
--- LÓGICA DO AIMBOT (LOCK-ON FORÇADO)
--- ================================================
-local function GetClosestPlayer()
-    local target = nil
-    local shortestDistance = Settings.Aim_FOV
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild(Settings.Aim_Part) then
-            if Settings.Aim_TeamCheck and player.Team == LocalPlayer.Team then continue end
-            if Settings.Aim_FriendCheck and LocalPlayer:IsFriendsWith(player.UserId) then continue end
-            local hum = player.Character:FindFirstChildOfClass("Humanoid")
-            if not hum or hum.Health <= 0 then continue end
-            local targetPart = player.Character[Settings.Aim_Part]
-            local pos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
-            if onScreen then
-                local mousePos = Vector2.new(Mouse.X, Mouse.Y + 36)
-                local distance = (Vector2.new(pos.X, pos.Y) - mousePos).Magnitude
-                if distance < shortestDistance then
-                    shortestDistance = distance
-                    target = player
+-- ========== FUNÇÕES AUXILIARES ==========
+local function isKeyPressed(keyName)
+    local success, mouseButton = pcall(function() return Enum.UserInputType[keyName] end)
+    if success and mouseButton then
+        return UserInputService:IsMouseButtonPressed(mouseButton)
+    end
+    local success, keyCode = pcall(function() return Enum.KeyCode[keyName] end)
+    if success and keyCode then
+        return UserInputService:IsKeyDown(keyCode)
+    end
+    return false
+end
+
+local function getCharacter(player)
+    return player and player.Character
+end
+
+local function getHumanoid(character)
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRootPart(character)
+    return character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"))
+end
+
+local function getHead(character)
+    return character and character:FindFirstChild("Head")
+end
+
+local function isAlive(player)
+    local char = getCharacter(player)
+    local hum = getHumanoid(char)
+    return char and hum and hum.Health > 0
+end
+
+local function isSameTeam(player)
+    if not Settings.Aimbot.TeamCheck then return false end
+    if player.Team and LocalPlayer.Team then
+        return player.Team == LocalPlayer.Team
+    end
+    return false
+end
+
+-- ========== ESP (HIGHLIGHT + BILLBOARD) ==========
+local function createESP(player)
+    if player == LocalPlayer then return end
+    if ESPInstances[player] then return end
+
+    local esp = {
+        Highlight = nil,
+        Billboard = nil,
+        Label = nil,
+    }
+    ESPInstances[player] = esp
+
+    local function updateESP()
+        if not Settings.ESP.Enabled or not isAlive(player) then
+            if esp.Highlight then esp.Highlight.Enabled = false end
+            if esp.Billboard then esp.Billboard.Enabled = false end
+            return
+        end
+
+        local char = getCharacter(player)
+        local hum = getHumanoid(char)
+        local root = getRootPart(char)
+        local head = getHead(char)
+
+        if not (char and hum and root and head) then
+            if esp.Highlight then esp.Highlight.Enabled = false end
+            if esp.Billboard then esp.Billboard.Enabled = false end
+            return
+        end
+
+        -- Box (Highlight)
+        if Settings.ESP.Box then
+            if not esp.Highlight then
+                esp.Highlight = Instance.new("Highlight")
+                esp.Highlight.FillTransparency = 0.5
+                esp.Highlight.OutlineTransparency = 0
+                esp.Highlight.Parent = char
+            end
+            esp.Highlight.Enabled = true
+            if Settings.ESP.TeamColor and player.Team then
+                esp.Highlight.FillColor = player.Team.TeamColor.Color
+            else
+                esp.Highlight.FillColor = Color3.new(1, 0, 0)
+            end
+        elseif esp.Highlight then
+            esp.Highlight.Enabled = false
+        end
+
+        -- Billboard (informações)
+        if Settings.ESP.Name or Settings.ESP.Distance or Settings.ESP.Health or Settings.ESP.Weapon then
+            if not esp.Billboard then
+                esp.Billboard = Instance.new("BillboardGui")
+                esp.Billboard.AlwaysOnTop = true
+                esp.Billboard.Size = UDim2.new(0, 200, 0, 80)
+                esp.Billboard.StudsOffset = Vector3.new(0, 3, 0)
+                esp.Billboard.Adornee = head
+                local frame = Instance.new("Frame")
+                frame.Size = UDim2.new(1, 0, 1, 0)
+                frame.BackgroundTransparency = 0.3
+                frame.BackgroundColor3 = Color3.new(0, 0, 0)
+                frame.BorderSizePixel = 0
+                frame.Parent = esp.Billboard
+                local label = Instance.new("TextLabel")
+                label.Size = UDim2.new(1, 0, 1, 0)
+                label.BackgroundTransparency = 1
+                label.TextColor3 = Color3.new(1, 1, 1)
+                label.TextStrokeTransparency = 0
+                label.TextScaled = true
+                label.Font = Enum.Font.SourceSansBold
+                label.Parent = frame
+                esp.Label = label
+                esp.Billboard.Parent = char
+            end
+
+            local lines = {}
+            if Settings.ESP.Name then table.insert(lines, "Nome: " .. player.Name) end
+            if Settings.ESP.Health then
+                local perc = math.floor((hum.Health / hum.MaxHealth) * 100)
+                table.insert(lines, "Vida: " .. perc .. "%")
+            end
+            if Settings.ESP.Distance and root then
+                local dist = math.floor((Camera.CFrame.Position - root.Position).Magnitude)
+                table.insert(lines, "Dist: " .. dist .. "m")
+            end
+            if Settings.ESP.Weapon then
+                local tool = char:FindFirstChildOfClass("Tool")
+                table.insert(lines, "Arma: " .. (tool and tool.Name or "Nenhuma"))
+            end
+            esp.Label.Text = table.concat(lines, "\n")
+            esp.Billboard.Enabled = true
+        elseif esp.Billboard then
+            esp.Billboard.Enabled = false
+        end
+    end
+
+    -- Conectar eventos
+    local conn
+    conn = RunService.RenderStepped:Connect(updateESP)
+    table.insert(connections, conn)
+
+    player.CharacterAdded:Connect(function()
+        task.wait(0.5)
+        updateESP()
+    end)
+
+    player.CharacterRemoving:Connect(function()
+        if esp.Highlight then esp.Highlight:Destroy() end
+        if esp.Billboard then esp.Billboard:Destroy() end
+        ESPInstances[player] = nil
+    end)
+end
+
+-- Inicializar ESP para jogadores existentes
+for _, p in ipairs(Players:GetPlayers()) do
+    createESP(p)
+end
+Players.PlayerAdded:Connect(createESP)
+Players.PlayerRemoving:Connect(function(p)
+    if ESPInstances[p] then
+        if ESPInstances[p].Highlight then ESPInstances[p].Highlight:Destroy() end
+        if ESPInstances[p].Billboard then ESPInstances[p].Billboard:Destroy() end
+        ESPInstances[p] = nil
+    end
+end)
+
+-- ========== SKELETON ESP (DESENHO 2D COM DRAWING) ==========
+-- Mapeamento de partes para R6 e R15
+local function getSkeletonParts(character)
+    return {
+        Head = character:FindFirstChild("Head"),
+        Neck = character:FindFirstChild("Neck") or character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"),
+        Torso = character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"),
+        LowerTorso = character:FindFirstChild("LowerTorso"),
+        LeftArm = character:FindFirstChild("Left Arm") or character:FindFirstChild("LeftUpperArm"),
+        RightArm = character:FindFirstChild("Right Arm") or character:FindFirstChild("RightUpperArm"),
+        LeftForearm = character:FindFirstChild("LeftForearm") or character:FindFirstChild("LeftLowerArm"),
+        RightForearm = character:FindFirstChild("RightForearm") or character:FindFirstChild("RightLowerArm"),
+        LeftHand = character:FindFirstChild("LeftHand"),
+        RightHand = character:FindFirstChild("RightHand"),
+        LeftLeg = character:FindFirstChild("Left Leg") or character:FindFirstChild("LeftUpperLeg"),
+        RightLeg = character:FindFirstChild("Right Leg") or character:FindFirstChild("RightUpperLeg"),
+        LeftLowerLeg = character:FindFirstChild("LeftLowerLeg"),
+        RightLowerLeg = character:FindFirstChild("RightLowerLeg"),
+        LeftFoot = character:FindFirstChild("LeftFoot") or character:FindFirstChild("LeftFoot"),
+        RightFoot = character:FindFirstChild("RightFoot") or character:FindFirstChild("RightFoot"),
+    }
+end
+
+-- Lista de conexões (de-para)
+local skeletonConnections = {
+    { "Head", "Neck" },
+    { "Neck", "Torso" },
+    { "Torso", "LowerTorso" },
+    { "Torso", "LeftArm" },
+    { "LeftArm", "LeftForearm" },
+    { "LeftForearm", "LeftHand" },
+    { "Torso", "RightArm" },
+    { "RightArm", "RightForearm" },
+    { "RightForearm", "RightHand" },
+    { "LowerTorso", "LeftLeg" },
+    { "LeftLeg", "LeftLowerLeg" },
+    { "LeftLowerLeg", "LeftFoot" },
+    { "LowerTorso", "RightLeg" },
+    { "RightLeg", "RightLowerLeg" },
+    { "RightLowerLeg", "RightFoot" },
+}
+
+-- Desenha o esqueleto de um jogador
+local function drawSkeleton(player)
+    if not Settings.ESP.Skeleton or not Settings.ESP.Enabled then return end
+    if not isAlive(player) then return end
+
+    local char = getCharacter(player)
+    local parts = getSkeletonParts(char)
+    local linesToDraw = {}
+
+    for _, conn in ipairs(skeletonConnections) do
+        local part1 = parts[conn[1]]
+        local part2 = parts[conn[2]]
+        if part1 and part2 then
+            local pos1, vis1 = Camera:WorldToViewportPoint(part1.Position)
+            local pos2, vis2 = Camera:WorldToViewportPoint(part2.Position)
+            if vis1 and vis2 then
+                table.insert(linesToDraw, { Vector2.new(pos1.X, pos1.Y), Vector2.new(pos2.X, pos2.Y) })
+            end
+        end
+    end
+
+    -- Desenha as linhas (cria objetos Drawing)
+    for _, lineData in ipairs(linesToDraw) do
+        local line = Drawing.new("Line")
+        line.From = lineData[1]
+        line.To = lineData[2]
+        line.Thickness = 1
+        line.Color = Color3.new(1, 1, 1)
+        line.Transparency = 0.5
+        line.Visible = true
+        table.insert(SkeletonLines, line)
+    end
+end
+
+-- Loop de renderização para o skeleton (limpa e redesenha a cada frame)
+RunService.RenderStepped:Connect(function()
+    -- Remove linhas do frame anterior
+    for _, line in ipairs(SkeletonLines) do
+        line:Remove()
+    end
+    SkeletonLines = {}
+
+    if Settings.ESP.Enabled and Settings.ESP.Skeleton then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                drawSkeleton(player)
+            end
+        end
+    end
+end)
+
+-- ========== FOV CIRCLE (centralizado na tela) ==========
+if Drawing and not FOVCircle then
+    FOVCircle = Drawing.new("Circle")
+    FOVCircle.Thickness = 1
+    FOVCircle.NumSides = 60
+    FOVCircle.Filled = false
+    FOVCircle.Color = Color3.fromRGB(255, 0, 0)
+    FOVCircle.Transparency = 0.7
+end
+
+-- ========== AIMBOT LOOP (com FOV centralizado e team check) ==========
+RunService.RenderStepped:Connect(function()
+    -- FOV Circle centralizado
+    if Settings.Aimbot.ShowFOV and FOVCircle and Settings.Aimbot.Enabled then
+        local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        FOVCircle.Position = center
+        FOVCircle.Radius = Settings.Aimbot.FOV
+        FOVCircle.Visible = true
+    elseif FOVCircle then
+        FOVCircle.Visible = false
+    end
+
+    -- Aimbot
+    if Settings.Aimbot.Enabled and isKeyPressed(Settings.Aimbot.Key) then
+        local closestTarget = nil
+        local closestDist = Settings.Aimbot.FOV
+        local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and not isSameTeam(player) and isAlive(player) then
+                local char = getCharacter(player)
+                local targetPart = char and (char:FindFirstChild(Settings.Aimbot.Part) or getHead(char))
+                if targetPart then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        local mag = (Camera.CFrame.Position - targetPart.Position).Magnitude
+                        if dist < closestDist and mag <= Settings.Aimbot.MaxDist then
+                            closestDist = dist
+                            closestTarget = targetPart
+                        end
+                    end
                 end
             end
         end
+
+        if closestTarget then
+            local lookAt = CFrame.lookAt(Camera.CFrame.Position, closestTarget.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(lookAt, Settings.Aimbot.Smoothness / 10)
+        end
     end
-    return target
+end)
+
+-- ========== MISC FUNCTIONS (mantidas iguais) ==========
+local function toggleInfiniteJump(state)
+    if connections.InfiniteJump then connections.InfiniteJump:Disconnect() end
+    if state then
+        connections.InfiniteJump = UserInputService.JumpRequest:Connect(function()
+            local char = getCharacter(LocalPlayer)
+            local hum = getHumanoid(char)
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end)
+    end
 end
 
-RunService.RenderStepped:Connect(function()
-    if Settings.Aim_Enabled then
-        FOV_Circle.Position = Vector2.new(Mouse.X, Mouse.Y + 36)
-        FOV_Circle.Radius = Settings.Aim_FOV
-        FOV_Circle.Visible = true
-        if UserInputService:IsMouseButtonPressed(Settings.Aim_Key) then
-            local target = GetClosestPlayer()
-            if target and target.Character and target.Character:FindFirstChild(Settings.Aim_Part) then
-                Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Character[Settings.Aim_Part].Position)
+local function toggleSpeed(state)
+    if connections.Speed then connections.Speed:Disconnect() end
+    if state then
+        connections.Speed = RunService.Heartbeat:Connect(function()
+            local char = getCharacter(LocalPlayer)
+            local hum = getHumanoid(char)
+            if hum then hum.WalkSpeed = Settings.Misc.SpeedAmount end
+        end)
+    else
+        local char = getCharacter(LocalPlayer)
+        local hum = getHumanoid(char)
+        if hum then hum.WalkSpeed = 16 end
+    end
+end
+
+local function toggleFly(state)
+    if connections.Fly then connections.Fly:Disconnect() end
+    if state then
+        local char = getCharacter(LocalPlayer)
+        local hrp = getRootPart(char)
+        if not hrp then return end
+
+        local bg = Instance.new("BodyGyro")
+        bg.P = 9e4
+        bg.MaxTorque = Vector3.new(9e4,9e4,9e4)
+        bg.CFrame = hrp.CFrame
+        bg.Parent = hrp
+
+        local bv = Instance.new("BodyVelocity")
+        bv.MaxForce = Vector3.new(9e4,9e4,9e4)
+        bv.Parent = hrp
+
+        connections.Fly = RunService.Heartbeat:Connect(function()
+            if not Settings.Misc.Fly then return end
+            local move = Vector3.new()
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + Camera.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - Camera.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - Camera.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + Camera.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0,1,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move = move - Vector3.new(0,1,0) end
+            bv.Velocity = move * 50
+            bg.CFrame = CFrame.new(hrp.Position, hrp.Position + Camera.CFrame.LookVector)
+        end)
+    else
+        local char = getCharacter(LocalPlayer)
+        local hrp = getRootPart(char)
+        if hrp then
+            local bg = hrp:FindFirstChildOfClass("BodyGyro")
+            local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+            if bg then bg:Destroy() end
+            if bv then bv:Destroy() end
+        end
+    end
+end
+
+local function toggleNoclip(state)
+    if connections.Noclip then connections.Noclip:Disconnect() end
+    if state then
+        connections.Noclip = RunService.Stepped:Connect(function()
+            local char = getCharacter(LocalPlayer)
+            if char then
+                for _, part in ipairs(char:GetDescendants()) do
+                    if part:IsA("BasePart") then part.CanCollide = false end
+                end
+            end
+        end)
+    else
+        local char = getCharacter(LocalPlayer)
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then part.CanCollide = true end
             end
         end
-    else
-        FOV_Circle.Visible = false
     end
-end)
-
--- ================================================
--- LÓGICA DO SPEED HACK (NOVO)
--- ================================================
-RunService.Heartbeat:Connect(function()
-    if Settings.Speed_Enabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
-        LocalPlayer.Character.Humanoid.WalkSpeed = Settings.Walk_Speed
-    elseif LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
-        -- Se desativado, volta para a velocidade padrão (ou a do jogo)
-        -- LocalPlayer.Character.Humanoid.WalkSpeed = 16 
-    end
-end)
-
--- ================================================
--- LÓGICA DO FLY
--- ================================================
-local bv = Instance.new("BodyVelocity")
-local bg = Instance.new("BodyGyro")
-RunService.RenderStepped:Connect(function()
-    if Settings.Fly_Enabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local root = LocalPlayer.Character.HumanoidRootPart
-        bv.Parent = root
-        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-        bg.Parent = root
-        bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-        bg.CFrame = Camera.CFrame
-        local dir = Vector3.new(0,0,0)
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + Camera.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - Camera.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - Camera.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + Camera.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0,1,0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir = dir - Vector3.new(0,1,0) end
-        bv.Velocity = dir * Settings.Fly_Speed
-    else
-        bv.Parent = nil
-        bg.Parent = nil
-    end
-end)
-
--- ================================================
--- INTERFACE GRÁFICA (PAINEL RAER V3)
--- ================================================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "RAER_Panel_V3"
-ScreenGui.Parent = CoreGui
-ScreenGui.ResetOnSpawn = false
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Parent = ScreenGui
-MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
-MainFrame.Size = UDim2.new(0, 200, 0, 380)
-MainFrame.Position = UDim2.new(0.05, 0, 0.3, 0)
-MainFrame.Active = true
-MainFrame.Draggable = true
-MainFrame.BorderSizePixel = 0
-
-local Title = Instance.new("TextLabel")
-Title.Parent = MainFrame
-Title.Size = UDim2.new(1, 0, 0, 35)
-Title.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
-Title.Text = "RAER CHEAT V3"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 16
-
-local Container = Instance.new("ScrollingFrame")
-Container.Parent = MainFrame
-Container.Position = UDim2.new(0, 5, 0, 40)
-Container.Size = UDim2.new(1, -10, 1, -45)
-Container.BackgroundTransparency = 1
-Container.CanvasSize = UDim2.new(0, 0, 0, 500)
-Container.ScrollBarThickness = 2
-
-local UIList = Instance.new("UIListLayout")
-UIList.Parent = Container
-UIList.Padding = UDim.new(0, 5)
-
-local function AddToggle(text, key)
-    local btn = Instance.new("TextButton")
-    btn.Parent = Container
-    btn.Size = UDim2.new(1, 0, 0, 25)
-    btn.BackgroundColor3 = Settings[key] and Color3.fromRGB(200, 0, 0) or Color3.fromRGB(40, 40, 40)
-    btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.Font = Enum.Font.Gotham
-    btn.BorderSizePixel = 0
-    btn.MouseButton1Click:Connect(function()
-        Settings[key] = not Settings[key]
-        btn.BackgroundColor3 = Settings[key] and Color3.fromRGB(200, 0, 0) or Color3.fromRGB(40, 40, 40)
-    end)
 end
 
--- Botões
-AddToggle("Aimbot Master", "Aim_Enabled")
-AddToggle("Ignorar Amigos", "Aim_FriendCheck")
-AddToggle("ESP Master", "ESP_Enabled")
-AddToggle("ESP Box", "ESP_Box")
-AddToggle("Fly (F)", "Fly_Enabled")
-AddToggle("Speed Hack", "Speed_Enabled") -- NOVO BOTÃO
+local function toggleFreeLook(state)
+    if connections.FreeLook then connections.FreeLook:Disconnect() end
+    if state then
+        local char = getCharacter(LocalPlayer)
+        local hrp = getRootPart(char)
+        if hrp then
+            FreeLookData.pos = hrp.Position
+        else
+            FreeLookData.pos = Camera.CFrame.Position
+        end
+        FreeLookData.rot = Camera.CFrame - FreeLookData.pos
+        Camera.CameraType = Enum.CameraType.Scriptable
 
--- Slider de FOV
-local FOVLabel = Instance.new("TextLabel")
-FOVLabel.Parent = Container
-FOVLabel.Size = UDim2.new(1, 0, 0, 20)
-FOVLabel.BackgroundTransparency = 1
-FOVLabel.Text = "FOV: " .. Settings.Aim_FOV
-FOVLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-FOVLabel.Font = Enum.Font.Gotham
-
-local FOVBtnPlus = Instance.new("TextButton")
-FOVBtnPlus.Parent = Container
-FOVBtnPlus.Size = UDim2.new(1, 0, 0, 25)
-FOVBtnPlus.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-FOVBtnPlus.Text = "Aumentar FOV (+50)"
-FOVBtnPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
-FOVBtnPlus.Font = Enum.Font.Gotham
-FOVBtnPlus.MouseButton1Click:Connect(function()
-    Settings.Aim_FOV = Settings.Aim_FOV + 50
-    FOVLabel.Text = "FOV: " .. Settings.Aim_FOV
-end)
-
--- Slider de Speed
-local SpeedLabel = Instance.new("TextLabel")
-SpeedLabel.Parent = Container
-SpeedLabel.Size = UDim2.new(1, 0, 0, 20)
-SpeedLabel.BackgroundTransparency = 1
-SpeedLabel.Text = "Velocidade: " .. Settings.Walk_Speed
-SpeedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedLabel.Font = Enum.Font.Gotham
-
-local SpeedBtnPlus = Instance.new("TextButton")
-SpeedBtnPlus.Parent = Container
-SpeedBtnPlus.Size = UDim2.new(1, 0, 0, 25)
-SpeedBtnPlus.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-SpeedBtnPlus.Text = "Aumentar Speed (+20)"
-SpeedBtnPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBtnPlus.Font = Enum.Font.Gotham
-SpeedBtnPlus.MouseButton1Click:Connect(function()
-    Settings.Walk_Speed = Settings.Walk_Speed + 20
-    SpeedLabel.Text = "Velocidade: " .. Settings.Walk_Speed
-end)
-
--- Atalhos
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Settings.MenuKey then
-        MainFrame.Visible = not MainFrame.Visible
-    elseif input.KeyCode == Settings.FlyKey then
-        Settings.Fly_Enabled = not Settings.Fly_Enabled
+        connections.FreeLook = RunService.RenderStepped:Connect(function()
+            if not Settings.Misc.FreeLook then return end
+            if isKeyPressed(Settings.Misc.FreeLookKey) then
+                local delta = UserInputService:GetMouseDelta()
+                local rotX = delta.Y * 0.002
+                local rotY = delta.X * 0.002
+                FreeLookData.rot = FreeLookData.rot * CFrame.Angles(rotX, -rotY, 0)
+                Camera.CFrame = CFrame.new(FreeLookData.pos) * FreeLookData.rot
+            else
+                local char = getCharacter(LocalPlayer)
+                local hrp = getRootPart(char)
+                if hrp then FreeLookData.pos = hrp.Position end
+            end
+        end)
+    else
+        Camera.CameraType = Enum.CameraType.Custom
     end
-end)
-
--- ESP OTIMIZADO
-local function CreateESP(p)
-    if p == LocalPlayer then return end
-    local box = Drawing.new("Square")
-    box.Color = Color3.fromRGB(255, 0, 0)
-    box.Thickness = 1
-    RunService.RenderStepped:Connect(function()
-        if Settings.ESP_Enabled and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health > 0 then
-            local pos, onScreen = Camera:WorldToViewportPoint(p.Character.HumanoidRootPart.Position)
-            if onScreen then
-                local dist = (Camera.CFrame.Position - p.Character.HumanoidRootPart.Position).Magnitude
-                local size = (Camera.ViewportSize.Y / dist) * 2
-                if Settings.ESP_Box then
-                    box.Size = Vector2.new(size * 1.5, size * 2)
-                    box.Position = Vector2.new(pos.X - (box.Size.X / 2), pos.Y - (box.Size.Y / 2))
-                    box.Visible = true
-                else box.Visible = false end
-            else box.Visible = false end
-        else box.Visible = false end
-    end)
 end
-Players.PlayerAdded:Connect(CreateESP)
-for _, p in ipairs(Players:GetPlayers()) do CreateESP(p) end
 
--- Limpar logs finais
-print = function() end
-warn = function() end
-error = function() end
+-- ========== INTERFACE RAYFIELD ==========
+local keyOptions = {
+    "MouseButton1","MouseButton2","MouseButton3",
+    "LeftControl","LeftShift","LeftAlt","RightControl","RightShift","RightAlt",
+    "E","Q","F","G","R","T","Y","U","I","O","P","A","S","D","W","H","J","K","L","Z","X","C","V","B","N","M"
+}
+
+-- Aba Aimbot
+local AimbotTab = Window:CreateTab("Aimbot", 4483362458)
+AimbotTab:CreateToggle({ Name = "Ativar Aimbot", CurrentValue = Settings.Aimbot.Enabled, Flag = "AimbotEnabled", Callback = function(v) Settings.Aimbot.Enabled = v end })
+AimbotTab:CreateDropdown({ Name = "Tecla Ativação", Options = keyOptions, CurrentOption = {Settings.Aimbot.Key}, MultipleOptions = false, Flag = "AimbotKey", Callback = function(o) Settings.Aimbot.Key = o[1] end })
+AimbotTab:CreateDropdown({ Name = "Parte do Corpo", Options = {"Head","Torso","HumanoidRootPart","UpperTorso","LowerTorso"}, CurrentOption = {Settings.Aimbot.Part}, MultipleOptions = false, Flag = "AimPart", Callback = function(o) Settings.Aimbot.Part = o[1] end })
+AimbotTab:CreateSlider({ Name = "Suavidade", Range = {1,20}, Increment = 1, Suffix = "x", CurrentValue = Settings.Aimbot.Smoothness, Flag = "AimSmooth", Callback = function(v) Settings.Aimbot.Smoothness = v end })
+AimbotTab:CreateSlider({ Name = "FOV", Range = {10,500}, Increment = 5, Suffix = "px", CurrentValue = Settings.Aimbot.FOV, Flag = "AimFOV", Callback = function(v) Settings.Aimbot.FOV = v end })
+AimbotTab:CreateSlider({ Name = "Distância Máx", Range = {50,1000}, Increment = 10, Suffix = "studs", CurrentValue = Settings.Aimbot.MaxDist, Flag = "AimDist", Callback = function(v) Settings.Aimbot.MaxDist = v end })
+AimbotTab:CreateToggle({ Name = "Mostrar FOV", CurrentValue = Settings.Aimbot.ShowFOV, Flag = "ShowFOV", Callback = function(v) Settings.Aimbot.ShowFOV = v end })
+AimbotTab:CreateToggle({ Name = "Team Check (Ignorar Aliados)", CurrentValue = Settings.Aimbot.TeamCheck, Flag = "TeamCheck", Callback = function(v) Settings.Aimbot.TeamCheck = v end })
+
+-- Aba ESP
+local ESPTab = Window:CreateTab("ESP", 6023426926)
+ESPTab:CreateToggle({ Name = "Ativar ESP", CurrentValue = Settings.ESP.Enabled, Flag = "ESPEnabled", Callback = function(v) Settings.ESP.Enabled = v end })
+ESPTab:CreateToggle({ Name = "Caixa (Box)", CurrentValue = Settings.ESP.Box, Flag = "ESPBox", Callback = function(v) Settings.ESP.Box = v end })
+ESPTab:CreateToggle({ Name = "Nome", CurrentValue = Settings.ESP.Name, Flag = "ESPName", Callback = function(v) Settings.ESP.Name = v end })
+ESPTab:CreateToggle({ Name = "Distância", CurrentValue = Settings.ESP.Distance, Flag = "ESPDistance", Callback = function(v) Settings.ESP.Distance = v end })
+ESPTab:CreateToggle({ Name = "Saúde", CurrentValue = Settings.ESP.Health, Flag = "ESPHealth", Callback = function(v) Settings.ESP.Health = v end })
+ESPTab:CreateToggle({ Name = "Arma", CurrentValue = Settings.ESP.Weapon, Flag = "ESPWeapon", Callback = function(v) Settings.ESP.Weapon = v end })
+ESPTab:CreateToggle({ Name = "Cor do Time", CurrentValue = Settings.ESP.TeamColor, Flag = "ESPTeam", Callback = function(v) Settings.ESP.TeamColor = v end })
+ESPTab:CreateToggle({ Name = "Esqueleto (Skeleton)", CurrentValue = Settings.ESP.Skeleton, Flag = "ESPSkeleton", Callback = function(v) Settings.ESP.Skeleton = v end })
+
+-- Aba Misc
+local MiscTab = Window:CreateTab("Misc", 4483362458)
+MiscTab:CreateToggle({ Name = "Infinite Jump", CurrentValue = Settings.Misc.InfiniteJump, Flag = "InfiniteJump", Callback = function(v) Settings.Misc.InfiniteJump = v; toggleInfiniteJump(v) end })
+MiscTab:CreateToggle({ Name = "Speed Hack", CurrentValue = Settings.Misc.Speed, Flag = "SpeedEnabled", Callback = function(v) Settings.Misc.Speed = v; toggleSpeed(v) end })
+MiscTab:CreateSlider({ Name = "Velocidade", Range = {16,500}, Increment = 5, Suffix = "studs/s", CurrentValue = Settings.Misc.SpeedAmount, Flag = "SpeedAmount", Callback = function(v) Settings.Misc.SpeedAmount = v; if Settings.Misc.Speed then toggleSpeed(true) end end })
+MiscTab:CreateToggle({ Name = "Fly", CurrentValue = Settings.Misc.Fly, Flag = "FlyEnabled", Callback = function(v) Settings.Misc.Fly = v; toggleFly(v) end })
+MiscTab:CreateToggle({ Name = "Noclip", CurrentValue = Settings.Misc.Noclip, Flag = "Noclip", Callback = function(v) Settings.Misc.Noclip = v; toggleNoclip(v) end })
+MiscTab:CreateToggle({ Name = "Free Look", CurrentValue = Settings.Misc.FreeLook, Flag = "FreeLook", Callback = function(v) Settings.Misc.FreeLook = v; toggleFreeLook(v) end })
+MiscTab:CreateDropdown({ Name = "Tecla Free Look", Options = keyOptions, CurrentOption = {Settings.Misc.FreeLookKey}, MultipleOptions = false, Flag = "FreeLookKey", Callback = function(o) Settings.Misc.FreeLookKey = o[1] end })
+
+-- Carregar configurações
+Rayfield:LoadConfiguration()
+-- Nenhuma notificação
