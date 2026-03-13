@@ -1,5 +1,5 @@
 -- RAER Universal - Aimbot, ESP e Misc (Modo Silencioso)
--- Versão corrigida: Skeleton ESP funcional, ESP desaparece na morte
+-- Versão com Skeleton robusto e suporte mobile completo
 
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
@@ -64,6 +64,10 @@ local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 
+-- ========== DETECÇÃO DE MOBILE ==========
+local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local hasDrawing = pcall(function() return Drawing.new end) -- Verifica se Drawing existe
+
 -- ========== VARIÁVEIS DE CONTROLE ==========
 local connections = {}
 local FOVCircle
@@ -73,6 +77,7 @@ local SkeletonLines = {} -- Linhas do esqueleto (Drawing)
 
 -- ========== FUNÇÕES AUXILIARES ==========
 local function isKeyPressed(keyName)
+    if not keyName then return false end
     local success, mouseButton = pcall(function() return Enum.UserInputType[keyName] end)
     if success and mouseButton then
         return UserInputService:IsMouseButtonPressed(mouseButton)
@@ -239,79 +244,75 @@ Players.PlayerRemoving:Connect(function(p)
     end
 end)
 
--- ========== SKELETON ESP (DESENHO 2D COM DRAWING) ==========
--- Mapeamento de partes para R6 e R15
-local function getSkeletonParts(character)
-    return {
+-- ========== SKELETON ESP (DESENHO 2D) ==========
+-- Função para obter parte do corpo com fallback
+local function getBodyPart(character, partName)
+    local parts = {
         Head = character:FindFirstChild("Head"),
         Neck = character:FindFirstChild("Neck") or character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"),
         Torso = character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"),
-        LowerTorso = character:FindFirstChild("LowerTorso"),
+        Waist = character:FindFirstChild("LowerTorso") or character:FindFirstChild("Torso"),
         LeftArm = character:FindFirstChild("Left Arm") or character:FindFirstChild("LeftUpperArm"),
         RightArm = character:FindFirstChild("Right Arm") or character:FindFirstChild("RightUpperArm"),
-        LeftForearm = character:FindFirstChild("LeftForearm") or character:FindFirstChild("LeftLowerArm"),
-        RightForearm = character:FindFirstChild("RightForearm") or character:FindFirstChild("RightLowerArm"),
-        LeftHand = character:FindFirstChild("LeftHand"),
-        RightHand = character:FindFirstChild("RightHand"),
+        LeftForearm = character:FindFirstChild("LeftForearm") or character:FindFirstChild("LeftLowerArm") or character:FindFirstChild("Left Arm"),
+        RightForearm = character:FindFirstChild("RightForearm") or character:FindFirstChild("RightLowerArm") or character:FindFirstChild("Right Arm"),
+        LeftHand = character:FindFirstChild("LeftHand") or character:FindFirstChild("Left Arm"),
+        RightHand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"),
         LeftLeg = character:FindFirstChild("Left Leg") or character:FindFirstChild("LeftUpperLeg"),
         RightLeg = character:FindFirstChild("Right Leg") or character:FindFirstChild("RightUpperLeg"),
-        LeftLowerLeg = character:FindFirstChild("LeftLowerLeg"),
-        RightLowerLeg = character:FindFirstChild("RightLowerLeg"),
-        LeftFoot = character:FindFirstChild("LeftFoot") or character:FindFirstChild("LeftFoot"),
-        RightFoot = character:FindFirstChild("RightFoot") or character:FindFirstChild("RightFoot"),
+        LeftLowerLeg = character:FindFirstChild("LeftLowerLeg") or character:FindFirstChild("Left Leg"),
+        RightLowerLeg = character:FindFirstChild("RightLowerLeg") or character:FindFirstChild("Right Leg"),
+        LeftFoot = character:FindFirstChild("LeftFoot") or character:FindFirstChild("Left Leg"),
+        RightFoot = character:FindFirstChild("RightFoot") or character:FindFirstChild("Right Leg"),
     }
+    return parts[partName]
 end
 
--- Lista de conexões (de-para)
+-- Conexões do esqueleto (usando nomes simplificados)
 local skeletonConnections = {
     { "Head", "Neck" },
     { "Neck", "Torso" },
-    { "Torso", "LowerTorso" },
+    { "Torso", "Waist" },
     { "Torso", "LeftArm" },
     { "LeftArm", "LeftForearm" },
     { "LeftForearm", "LeftHand" },
     { "Torso", "RightArm" },
     { "RightArm", "RightForearm" },
     { "RightForearm", "RightHand" },
-    { "LowerTorso", "LeftLeg" },
+    { "Waist", "LeftLeg" },
     { "LeftLeg", "LeftLowerLeg" },
     { "LeftLowerLeg", "LeftFoot" },
-    { "LowerTorso", "RightLeg" },
+    { "Waist", "RightLeg" },
     { "RightLeg", "RightLowerLeg" },
     { "RightLowerLeg", "RightFoot" },
 }
 
--- Desenha o esqueleto de um jogador
+-- Desenha o esqueleto usando Drawing (se disponível)
 local function drawSkeleton(player)
     if not Settings.ESP.Skeleton or not Settings.ESP.Enabled then return end
+    if not hasDrawing then return end -- Sem suporte a Drawing, não desenha
     if not isAlive(player) then return end
 
     local char = getCharacter(player)
-    local parts = getSkeletonParts(char)
-    local linesToDraw = {}
+    if not char then return end
 
     for _, conn in ipairs(skeletonConnections) do
-        local part1 = parts[conn[1]]
-        local part2 = parts[conn[2]]
-        if part1 and part2 then
+        local part1 = getBodyPart(char, conn[1])
+        local part2 = getBodyPart(char, conn[2])
+        if part1 and part2 and part1 ~= part2 then
             local pos1, vis1 = Camera:WorldToViewportPoint(part1.Position)
             local pos2, vis2 = Camera:WorldToViewportPoint(part2.Position)
             if vis1 and vis2 then
-                table.insert(linesToDraw, { Vector2.new(pos1.X, pos1.Y), Vector2.new(pos2.X, pos2.Y) })
+                local line = Drawing.new("Line")
+                line.From = Vector2.new(pos1.X, pos1.Y)
+                line.To = Vector2.new(pos2.X, pos2.Y)
+                line.Thickness = 1
+                line.Color = Color3.new(1, 1, 1)
+                line.Transparency = 0.5
+                line.Visible = true
+                table.insert(SkeletonLines, line)
             end
         end
-    end
-
-    -- Desenha as linhas (cria objetos Drawing)
-    for _, lineData in ipairs(linesToDraw) do
-        local line = Drawing.new("Line")
-        line.From = lineData[1]
-        line.To = lineData[2]
-        line.Thickness = 1
-        line.Color = Color3.new(1, 1, 1)
-        line.Transparency = 0.5
-        line.Visible = true
-        table.insert(SkeletonLines, line)
     end
 end
 
@@ -323,7 +324,7 @@ RunService.RenderStepped:Connect(function()
     end
     SkeletonLines = {}
 
-    if Settings.ESP.Enabled and Settings.ESP.Skeleton then
+    if Settings.ESP.Enabled and Settings.ESP.Skeleton and hasDrawing then
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer then
                 drawSkeleton(player)
@@ -333,7 +334,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ========== FOV CIRCLE (centralizado na tela) ==========
-if Drawing and not FOVCircle then
+if hasDrawing and not FOVCircle then
     FOVCircle = Drawing.new("Circle")
     FOVCircle.Thickness = 1
     FOVCircle.NumSides = 60
@@ -342,10 +343,10 @@ if Drawing and not FOVCircle then
     FOVCircle.Transparency = 0.7
 end
 
--- ========== AIMBOT LOOP (com FOV centralizado e team check) ==========
+-- ========== AIMBOT LOOP ==========
 RunService.RenderStepped:Connect(function()
     -- FOV Circle centralizado
-    if Settings.Aimbot.ShowFOV and FOVCircle and Settings.Aimbot.Enabled then
+    if hasDrawing and Settings.Aimbot.ShowFOV and FOVCircle and Settings.Aimbot.Enabled then
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         FOVCircle.Position = center
         FOVCircle.Radius = Settings.Aimbot.FOV
@@ -354,8 +355,15 @@ RunService.RenderStepped:Connect(function()
         FOVCircle.Visible = false
     end
 
-    -- Aimbot
-    if Settings.Aimbot.Enabled and isKeyPressed(Settings.Aimbot.Key) then
+    -- Verifica se deve ativar o aimbot
+    local shouldAim = false
+    if isMobile then
+        shouldAim = Settings.Aimbot.Enabled -- No mobile, ativo pelo toggle
+    else
+        shouldAim = Settings.Aimbot.Enabled and isKeyPressed(Settings.Aimbot.Key)
+    end
+
+    if shouldAim then
         local closestTarget = nil
         local closestDist = Settings.Aimbot.FOV
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
@@ -385,7 +393,7 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- ========== MISC FUNCTIONS (mantidas iguais) ==========
+-- ========== MISC FUNCTIONS ==========
 local function toggleInfiniteJump(state)
     if connections.InfiniteJump then connections.InfiniteJump:Disconnect() end
     if state then
@@ -489,17 +497,18 @@ local function toggleFreeLook(state)
 
         connections.FreeLook = RunService.RenderStepped:Connect(function()
             if not Settings.Misc.FreeLook then return end
-            if isKeyPressed(Settings.Misc.FreeLookKey) then
+            if not isMobile and isKeyPressed(Settings.Misc.FreeLookKey) then
                 local delta = UserInputService:GetMouseDelta()
                 local rotX = delta.Y * 0.002
                 local rotY = delta.X * 0.002
                 FreeLookData.rot = FreeLookData.rot * CFrame.Angles(rotX, -rotY, 0)
                 Camera.CFrame = CFrame.new(FreeLookData.pos) * FreeLookData.rot
-            else
+            elseif not isMobile then
                 local char = getCharacter(LocalPlayer)
                 local hrp = getRootPart(char)
                 if hrp then FreeLookData.pos = hrp.Position end
             end
+            -- No mobile, free look não tem suporte a movimento por toque (ignorado)
         end)
     else
         Camera.CameraType = Enum.CameraType.Custom
@@ -516,7 +525,13 @@ local keyOptions = {
 -- Aba Aimbot
 local AimbotTab = Window:CreateTab("Aimbot", 4483362458)
 AimbotTab:CreateToggle({ Name = "Ativar Aimbot", CurrentValue = Settings.Aimbot.Enabled, Flag = "AimbotEnabled", Callback = function(v) Settings.Aimbot.Enabled = v end })
-AimbotTab:CreateDropdown({ Name = "Tecla Ativação", Options = keyOptions, CurrentOption = {Settings.Aimbot.Key}, MultipleOptions = false, Flag = "AimbotKey", Callback = function(o) Settings.Aimbot.Key = o[1] end })
+
+if not isMobile then
+    AimbotTab:CreateDropdown({ Name = "Tecla Ativação", Options = keyOptions, CurrentOption = {Settings.Aimbot.Key}, MultipleOptions = false, Flag = "AimbotKey", Callback = function(o) Settings.Aimbot.Key = o[1] end })
+else
+    AimbotTab:CreateLabel("No mobile, o aimbot ativa pelo toggle.")
+end
+
 AimbotTab:CreateDropdown({ Name = "Parte do Corpo", Options = {"Head","Torso","HumanoidRootPart","UpperTorso","LowerTorso"}, CurrentOption = {Settings.Aimbot.Part}, MultipleOptions = false, Flag = "AimPart", Callback = function(o) Settings.Aimbot.Part = o[1] end })
 AimbotTab:CreateSlider({ Name = "Suavidade", Range = {1,20}, Increment = 1, Suffix = "x", CurrentValue = Settings.Aimbot.Smoothness, Flag = "AimSmooth", Callback = function(v) Settings.Aimbot.Smoothness = v end })
 AimbotTab:CreateSlider({ Name = "FOV", Range = {10,500}, Increment = 5, Suffix = "px", CurrentValue = Settings.Aimbot.FOV, Flag = "AimFOV", Callback = function(v) Settings.Aimbot.FOV = v end })
@@ -533,7 +548,11 @@ ESPTab:CreateToggle({ Name = "Distância", CurrentValue = Settings.ESP.Distance,
 ESPTab:CreateToggle({ Name = "Saúde", CurrentValue = Settings.ESP.Health, Flag = "ESPHealth", Callback = function(v) Settings.ESP.Health = v end })
 ESPTab:CreateToggle({ Name = "Arma", CurrentValue = Settings.ESP.Weapon, Flag = "ESPWeapon", Callback = function(v) Settings.ESP.Weapon = v end })
 ESPTab:CreateToggle({ Name = "Cor do Time", CurrentValue = Settings.ESP.TeamColor, Flag = "ESPTeam", Callback = function(v) Settings.ESP.TeamColor = v end })
-ESPTab:CreateToggle({ Name = "Esqueleto (Skeleton)", CurrentValue = Settings.ESP.Skeleton, Flag = "ESPSkeleton", Callback = function(v) Settings.ESP.Skeleton = v end })
+if hasDrawing then
+    ESPTab:CreateToggle({ Name = "Esqueleto (Skeleton)", CurrentValue = Settings.ESP.Skeleton, Flag = "ESPSkeleton", Callback = function(v) Settings.ESP.Skeleton = v end })
+else
+    ESPTab:CreateLabel("Skeleton não disponível (Drawing não suportado).")
+end
 
 -- Aba Misc
 local MiscTab = Window:CreateTab("Misc", 4483362458)
@@ -543,7 +562,12 @@ MiscTab:CreateSlider({ Name = "Velocidade", Range = {16,500}, Increment = 5, Suf
 MiscTab:CreateToggle({ Name = "Fly", CurrentValue = Settings.Misc.Fly, Flag = "FlyEnabled", Callback = function(v) Settings.Misc.Fly = v; toggleFly(v) end })
 MiscTab:CreateToggle({ Name = "Noclip", CurrentValue = Settings.Misc.Noclip, Flag = "Noclip", Callback = function(v) Settings.Misc.Noclip = v; toggleNoclip(v) end })
 MiscTab:CreateToggle({ Name = "Free Look", CurrentValue = Settings.Misc.FreeLook, Flag = "FreeLook", Callback = function(v) Settings.Misc.FreeLook = v; toggleFreeLook(v) end })
-MiscTab:CreateDropdown({ Name = "Tecla Free Look", Options = keyOptions, CurrentOption = {Settings.Misc.FreeLookKey}, MultipleOptions = false, Flag = "FreeLookKey", Callback = function(o) Settings.Misc.FreeLookKey = o[1] end })
+
+if not isMobile then
+    MiscTab:CreateDropdown({ Name = "Tecla Free Look", Options = keyOptions, CurrentOption = {Settings.Misc.FreeLookKey}, MultipleOptions = false, Flag = "FreeLookKey", Callback = function(o) Settings.Misc.FreeLookKey = o[1] end })
+else
+    MiscTab:CreateLabel("No mobile, free look pode não funcionar bem.")
+end
 
 -- Carregar configurações
 Rayfield:LoadConfiguration()
